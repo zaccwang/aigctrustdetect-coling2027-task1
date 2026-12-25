@@ -27,16 +27,17 @@ def render(a):
     def table(rows,widths):
         cells=[[Paragraph(escape(str(x)),styles['CellHead' if i==0 else 'Cell']) for x in row] for i,row in enumerate(rows)]
         tb=Table(cells,colWidths=widths,hAlign='LEFT',repeatRows=1)
-        tb.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#254562')),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#eef3f8')]),('VALIGN',(0,0),(-1,-1),'TOP'),('TOPPADDING',(0,0),(-1,-1),5),('BOTTOMPADDING',(0,0),(-1,-1),5),('LINEBELOW',(0,-1),(-1,-1),.5,colors.HexColor('#a9bbcc'))]))
+        tb.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#254562')),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#eef3f8')]),('VALIGN',(0,0),(-1,-1),'TOP'),('TOPPADDING',(0,0),(-1,-1),3.5),('BOTTOMPADDING',(0,0),(-1,-1),3.5),('LINEBELOW',(0,-1),(-1,-1),.5,colors.HexColor('#a9bbcc'))]))
         st.extend([tb,Spacer(1,5)])
     add(title,'ReportTitle')
     add('COLING 2027 AIGCTrustDetect | Shared Task 1 | Technical report | '+method,'Deck')
     add(('Team: '+escape(a.team)+'<br/>' if a.team else '')+'Authors: '+escape(a.authors or '[author list pending]')+'<br/>Contact: '+escape(a.affiliation or '[contact pending]'),'Small2')
     head('Abstract')
-    add('We address multilingual three-way classification of human-written (HWT), language-model-generated (LGT), and language-model-refined text (HLT). Our system combines group-disjoint supervised LoRA classifiers, head-tail and multi-window token coverage, and train-only lexical n-gram signals. The submitted candidate is '+method+', evaluated on the public feedback phase at Macro-F1 '+('0.9635' if snapshot else '0.9631')+'. No Phase 2 labels are available; the Phase 2 score is unknown. Inference uses each document independently.')
+    families=' across two backbone families (Qwen3-Embedding and Llama-3.1)' if snapshot else ' using Qwen3-Embedding'
+    add('We address multilingual three-way classification of human-written (HWT), language-model-generated (LGT), and language-model-refined text (HLT) for AIGCTrustDetect Shared Task 1. Our system combines group-disjoint supervised LoRA/QLoRA classifiers'+families+', head-tail and multi-window token coverage, and train-only lexical n-gram signals within an LGT-preserving fusion rule. Our selected system, '+method+', achieved '+('0.9635' if snapshot else '0.9631')+' Macro-F1 on the public Phase 1 feedback set. Phase 2 labels and scores are unavailable at submission time. All inference is performed independently per document without test-time adaptation.')
     head('1. Data and validation')
     add('The official training file contains 19,200 groups (57,600 texts), with an HWT, LGT and HLT record in each group. Training languages are Arabic, German, English, French, Portuguese and Chinese. Group-aware folds prevent texts from a related group appearing in both training and validation. Five folds have 3,840 groups each. For long-context full-pool fold 0, 15,160 groups train, 200 separate groups form inner development, and the entire outer fold is excluded. The standard representative outer sample has 651 documents; extra light-edit groups are separately tracked. The 651-record score is not the complete 3,840-group outer-fold score. LOLO experiments assess held-out languages, but do not establish robustness on unseen languages.')
-    head('2. Model families')
+    head('2. Model branches')
     rows=[['Family','Backbone / context','Adaptation / checkpoint'],
           ['V15D','Qwen3-Embedding-4B / 384','BF16 LoRA; five folds; multi-window + lexical guard'],
           ['V11C','Qwen3-Embedding-8B / 384','NF4 QLoRA, OOF0'],
@@ -48,17 +49,19 @@ def render(a):
     st.append(PageBreak())
     head('3. Lexical and multi-window fusion')
     add('V15D starts from five frozen V9C Qwen4B classifiers. For long texts, it averages logits of distinct contiguous head, middle and tail windows; the window average receives weight 0.5 and the original head-tail logits receive weight 0.5. Short texts retain their original logits. Each fold fits two binary HWT-vs-HLT classifiers on official training groups outside that fold: hashed word bigrams and character 3–4-grams, 2^21 features, sublinear TF-IDF and LinearSVC (C=2, seed 2027). The signal s is their mean decision margin. No test documents enter any fit, IDF estimation, or vocabulary selection.')
-    add('For an original logit vector z, define p=softmax(z/2). Let c be the window-combined logit vector for V15D, or z for other model families. The corrected HLT conditional probability is sigmoid((c[2]-c[0]+2 clip(s,-2,2))/2). Redistribute only the HWT+HLT mass of p according to this conditional probability, yielding q; leave p[1] unchanged. V15D averages p and q across its five folds. Other families use the fold-0 lexical signal. Average the pairs (p,q) with equal weight per family, '+('1/5 each' if snapshot else '1/4 each')+'. If the averaged original p selects LGT, emit LGT. Otherwise choose between HWT and HLT using the averaged corrected q. The inference path is ungated: no language detection, forced class balance or cross-test-document correction.')
+    add('Class indices are 0: HWT, 1: LGT, and 2: HLT. For an original logit vector z, define p = softmax(z/2). Let c be the window-combined logit vector for V15D, or z for other model families. The corrected HLT conditional probability is sigmoid((c[2] - c[0] + 2 * clip(s, -2, 2))/2). Redistribute only the HWT+HLT mass of p according to this conditional probability, yielding q; leave p[1] unchanged. V15D averages p and q across its five folds. Other families use the fold-0 lexical signal. Average the pairs (p,q) with equal weight per family, '+('1/5 each' if snapshot else '1/4 each')+'. If the averaged original p selects LGT, emit LGT. Otherwise choose between HWT and HLT using the averaged corrected q. The inference path is ungated: no language detection, forced class balance or cross-test-document correction.')
     head('4. Empirical results and selection')
     table([['Model / candidate','Representative OOF0','P1 Macro-F1'],
           ['V9C 4B, single fold','0.9677','0.9356'],
+          ['V15D ungated','0.9754','0.9459'],
+          ['V11C 8B 384','0.9754','0.9436'],
           ['V12B 4B 1024','0.9739','0.9428'],
           ['V12C 8B 1024','0.9738','0.9605'],
           ['V16 three-way','0.9815','0.9546'],
           ['V16 four-way','0.9846','0.9631'],
           ['V27A Llama snapshot raw','0.9831','0.9303'],
           ['V27A snapshot five-way','0.9846','0.9635']],[248,146,126])
-    add('P1 public results are diagnostic only and are not part of final ranking. Local fusion evaluation uses the matching single OOF0 fold of V15D rather than fivefold predictions trained on OOF0, avoiding leakage. V16 and V27A snapshot five-way agree on the representative set (10 errors); the 0.0004 P1 difference is not reliable evidence of an OOD improvement. V20C Base (OOF0 0.9800, P1 0.9484) and the weaker cross-architecture pilots were excluded.','Small2')
+    add('P1 public results are diagnostic only and are not part of final ranking. Local fusion evaluation uses the matching single OOF0 fold of V15D rather than a five-fold ensemble that includes models trained on OOF0, avoiding leakage. V15D P1 uses all five folds. V16 four-way and V27A snapshot five-way both make 10 errors on the representative set; the 0.0004 P1 difference is not reliable evidence of an OOD improvement. V20C Base (OOF0 0.9800, P1 0.9484) and the weaker cross-architecture pilots were excluded.','Small2')
     if snapshot:
         add('The Llama branch uses Llama-3.1-8B, rank-8/alpha-16 Q/V/O NF4 QLoRA, mean pooling layers 8, 16 and final, 1024 head-tail, AdamW, LR 1e-4, and effective batch 16. The original snapshot was exported at update 2,500 of a planned 2,843-update epoch, preserving the inner-best state from update 1,500.','Small2')
         add('<b>Completed-training equivalence check.</b> Training subsequently resumed to update 2,843. Both the snapshot and completed run selected update 1,500, with identical inner Macro-F1 (0.9883326770) and validation loss (0.0347314041). A CPU checkpoint comparison verified identical saved state keys and exact elementwise equality of every stored state tensor using torch.equal. This establishes equivalence of the saved trained states, not of the checkpoint files byte for byte. We retain the original P1-validated snapshot and its provenance for Phase 2; no new predictions or P1 score are claimed for the completed run.','Small2')
@@ -74,8 +77,8 @@ def render(a):
     add('Official workshop and task: https://github.com/NLP2CT/COLING-2027-Workshop-AIGCTrustDetect','Small2')
     add('Pretrained checkpoints: https://huggingface.co/Qwen/Qwen3-Embedding-4B and https://huggingface.co/Qwen/Qwen3-Embedding-8B'+('; https://huggingface.co/meta-llama/Llama-3.1-8B' if snapshot else '')+'.','Small2')
     add('Run environment: local RTX 4080 SUPER (16 GiB), Python 3.12, PyTorch 2.9.1+cu126, transformers 4.57.3, bitsandbytes 0.51.0, accelerate 1.16.0; reproduce with the original environment and pinned model artifacts.','Small2')
-    if a.github_url:add('Public source repository: '+escape(a.github_url),'Small2')
-    else:add('Public source repository: aigctrustdetect-coling2027-task1 (URL supplied in github_url.txt).','Small2')
+    url=a.github_url or 'https://github.com/zaccwang/aigctrustdetect-coling2027-task1'
+    add('Public source repository: <link href="'+escape(url, {'"':'&quot;'})+'" color="#254562">'+escape(url)+'</link>','Small2')
     if draft:add('DRAFT — author/contact and organizer-specific report requirements must be confirmed before submission.','Small2')
     def footer(canvas,doc):
         canvas.setStrokeColor(colors.HexColor('#a9bbcc'));canvas.line(46,42,566,42)
