@@ -1,3 +1,7 @@
+# V29AB final refit candidate (December 25, 2026)
+
+[V29AB final refit reproduction](README_V29.md) — fixed-step full-pool refits, no measured P2 score. Historical V27A instructions follow.
+
 # AIGCTrustDetect 2027 — frozen Phase 2 system
 Source/reproduction release candidate. This is **not** a submission ZIP and does not include official datasets, pretrained weights, credentials, test predictions or private local artifacts. The report must identify the exact candidate submitted. P2 is blind; no P2 performance is claimed.
 
